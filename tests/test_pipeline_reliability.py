@@ -56,11 +56,36 @@ class PipelineReliabilityTests(unittest.TestCase):
                 with patch.dict(os.environ, {"CACHE_GIST_ID": "x"}, clear=False):
                     mock_resp = Mock()
                     mock_resp.status_code = 404
-                    with patch("cache.requests.get", return_value=mock_resp):
+                    with patch("cache.requests.get", return_value=mock_resp) as get:
                         data, meta = cache.load_cache_with_meta()
+                    self.assertEqual(get.call_count, 1)
         self.assertTrue(meta["available"])
         self.assertEqual(meta["source"], "local_fallback")
         self.assertIn("2026-01-14", data)
+
+    def test_cache_gist_retries_transient_metadata_error(self):
+        error = Mock(status_code=500)
+        ok = Mock(status_code=200)
+        ok.json.return_value = {"files": {"cache.json": {"content": '{"_auth_state":{"tokenstore":"test"}}'}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(cache, "CACHE_FILE", os.path.join(tmp, "cache.json")):
+                with patch.dict(os.environ, {"CACHE_GIST_ID": "x"}, clear=False):
+                    with patch("cache.requests.get", side_effect=[error, ok]) as get, patch("cache.time.sleep"):
+                        data, meta = cache.load_cache_with_meta()
+        self.assertTrue(meta["available"])
+        self.assertEqual(data["_auth_state"]["tokenstore"], "test")
+        self.assertEqual(get.call_count, 2)
+
+    def test_cache_gist_persistent_server_error_stops_after_three_attempts(self):
+        error = Mock(status_code=503)
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(cache, "CACHE_FILE", os.path.join(tmp, "cache.json")):
+                with patch.dict(os.environ, {"CACHE_GIST_ID": "x"}, clear=False):
+                    with patch("cache.requests.get", return_value=error) as get, patch("cache.time.sleep"):
+                        data, meta = cache.load_cache_with_meta()
+        self.assertFalse(meta["available"])
+        self.assertEqual(meta["error"], "gist_http_503")
+        self.assertEqual(get.call_count, 3)
 
     def test_truncated_gist_content_fetches_raw_url(self):
         api_resp = Mock()
@@ -83,8 +108,9 @@ class PipelineReliabilityTests(unittest.TestCase):
             cache_path = os.path.join(tmp, "cache.json")
             with patch.object(cache, "CACHE_FILE", cache_path):
                 with patch.dict(os.environ, {"CACHE_GIST_ID": "x", "GIST_TOKEN": "t"}, clear=False):
-                    with patch("cache.requests.get", side_effect=[api_resp, raw_resp]):
+                    with patch("cache.requests.get", side_effect=[api_resp, Mock(status_code=502), raw_resp]) as get, patch("cache.time.sleep"):
                         data, meta = cache.load_cache_with_meta()
+                    self.assertEqual(get.call_count, 3)
 
         self.assertEqual(meta["source"], "gist")
         self.assertTrue(meta["available"])
