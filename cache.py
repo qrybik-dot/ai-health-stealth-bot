@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import requests
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -182,6 +183,15 @@ def _hydrate_day_history(primary_cache: Dict[str, Any], chat_id: str = DEFAULT_C
     }
 
 
+def _get_gist(url: str, headers: Dict[str, str]):
+    # Retry transient server errors only; auth and rate-limit errors remain immediate.
+    for attempt in range(3):
+        response = requests.get(url, headers=headers, timeout=10)
+        if response.status_code not in (500, 502, 503, 504) or attempt == 2:
+            return response
+        time.sleep(attempt + 1)
+
+
 def load_cache_with_meta() -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     If CACHE_GIST_ID env var is set, fetches the cache from the Gist.
@@ -233,7 +243,7 @@ def load_cache_with_meta() -> Tuple[Dict[str, Any], Dict[str, Any]]:
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:
-            response = requests.get(api_url, headers=headers, timeout=10)
+            response = _get_gist(api_url, headers)
             print(
                 f"cache gist fetch: gist_id={gist_id} selected_token_source={token_source} token_present={token_present} http_status={response.status_code}"
             )
@@ -279,7 +289,7 @@ def load_cache_with_meta() -> Tuple[Dict[str, Any], Dict[str, Any]]:
                 raw_url = cache_file.get("raw_url")
                 if not raw_url:
                     raise KeyError("cache.json raw_url missing for truncated gist content")
-                raw_response = requests.get(raw_url, headers=headers, timeout=10)
+                raw_response = _get_gist(raw_url, headers)
                 print(
                     f"cache gist raw fetch: gist_id={gist_id} selected_token_source={token_source} token_present={token_present} http_status={raw_response.status_code}"
                 )
