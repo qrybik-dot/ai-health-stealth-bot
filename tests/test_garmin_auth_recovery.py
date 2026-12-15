@@ -2,6 +2,7 @@ import os
 import json
 import tempfile
 import unittest
+from datetime import date
 from unittest.mock import patch
 
 import main
@@ -120,7 +121,9 @@ class GarminAuthRecoveryTests(unittest.TestCase):
             finally:
                 os.chdir(cwd)
 
-    def test_gist_upload_blocks_runtime_state_loss_for_fresh_keys(self):
+    @patch.object(gist_upload, "date", wraps=date)
+    def test_gist_upload_blocks_runtime_state_loss_for_fresh_keys(self, mock_date):
+        mock_date.today.return_value = date(2026, 6, 12)
         with tempfile.TemporaryDirectory() as tmp:
             cwd = os.getcwd()
             try:
@@ -187,7 +190,9 @@ class GarminAuthRecoveryTests(unittest.TestCase):
             finally:
                 os.chdir(cwd)
 
-    def test_gist_upload_allows_pruned_old_push_state(self):
+    @patch.object(gist_upload, "date", wraps=date)
+    def test_gist_upload_allows_pruned_old_push_state(self, mock_date):
+        mock_date.today.return_value = date(2026, 6, 12)
         with tempfile.TemporaryDirectory() as tmp:
             cwd = os.getcwd()
             try:
@@ -218,7 +223,9 @@ class GarminAuthRecoveryTests(unittest.TestCase):
             finally:
                 os.chdir(cwd)
 
-    def test_gist_upload_allows_preserved_runtime_state(self):
+    @patch.object(gist_upload, "date", wraps=date)
+    def test_gist_upload_allows_preserved_runtime_state(self, mock_date):
+        mock_date.today.return_value = date(2026, 1, 14)
         with tempfile.TemporaryDirectory() as tmp:
             cwd = os.getcwd()
             try:
